@@ -157,6 +157,7 @@ CR = b"\r"[0]
 LF = b"\n"[0]
 COLON = b":"[0]
 SPACE = b" "[0]
+TAB = b"\t"[0]
 HYPHEN = b"-"[0]
 AMPERSAND = b"&"[0]
 LOWER_A = b"a"[0]
@@ -1238,6 +1239,20 @@ class MultipartParser(BaseParser):
                     if c == HYPHEN:
                         # Potential empty message.
                         state = END_BOUNDARY
+                    elif c == SPACE or c == TAB:
+                        # Transport padding (RFC 2046 §5.1.1) may follow the
+                        # opening boundary before the CRLF, as it may after
+                        # later delimiters (see BOUNDARY_PADDING).
+                        match = _BOUNDARY_PADDING_RE.match(data, i, length)
+                        if match is not None:
+                            i = match.end()
+                            if i == length:
+                                break
+                            c = data[i]
+                        if c != CR:
+                            msg = "Did not find CR at end of boundary (%d)" % (i,)
+                            self.logger.warning(msg)
+                            raise MultipartParseError(msg, offset=i)
                     elif c != CR:
                         # Error!
                         msg = "Did not find CR at end of boundary (%d)" % (i,)

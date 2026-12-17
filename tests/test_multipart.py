@@ -1614,6 +1614,30 @@ class TestFormParser(unittest.TestCase):
         self.assert_field(b"a", b"first")
         self.assert_field(b"b", b"second")
 
+    def test_multipart_opening_boundary_padding(self) -> None:
+        # Transport padding (RFC 2046 §5.1.1) after the opening boundary.
+        body = b'--b \t  \t\r\nContent-Disposition: form-data; name="a"\r\n\r\nfirst\r\n--b--\r\n'
+        for first, last in split_all(body):
+            self.make("b")
+            self.f.write(first)
+            self.f.write(last)
+            self.f.finalize()
+            self.assert_field(b"a", b"first")
+
+        self.make("b")
+        for idx in range(len(body)):
+            self.f.write(body[idx : idx + 1])
+        self.f.finalize()
+        self.assert_field(b"a", b"first")
+
+    @parametrize("rest", [b"x", b"   \tx"])
+    def test_multipart_opening_boundary_padding_without_crlf(self, rest: bytes) -> None:
+        self.make("b")
+        prefix = b"--b "
+        with self.assertRaisesRegex(MultipartParseError, "Did not find CR at end of boundary") as cm:
+            self.f.write(prefix + rest)
+        self.assertEqual(cm.exception.offset, len(prefix) + rest.index(b"x"))
+
     def test_multipart_near_delimiter_part_data_splits(self) -> None:
         payload = b"start\r\n--bX\r\n--b\rX\r\n--b-X\r\n--b\r"
         body = (
